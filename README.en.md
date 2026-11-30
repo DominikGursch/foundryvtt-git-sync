@@ -242,9 +242,10 @@ installation.
 3. Check off the desired files → import. Referenced images/maps are
    automatically restored along with them.
 
-The **Target folder for assets** is a prefix relative to Foundry user data.
+The **Target folder for assets** is a folder relative to Foundry user data; assets are placed directly in it
+without subfolders.
 For example, `worlds/cyberpunk-red/custom/Items` places `Item/Bungee_Cord.png`
-at `worlds/cyberpunk-red/custom/Items/Item/Bungee_Cord.png`. An empty prefix
+at `worlds/cyberpunk-red/custom/Items/Bungee_Cord.png`. Files with the same name overwrite each other. An empty prefix
 keeps `Item/Bungee_Cord.png` directly under user data.
 
 The module reads the current state directly from GitHub on import – no

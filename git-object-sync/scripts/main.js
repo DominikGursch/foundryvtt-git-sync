@@ -617,9 +617,9 @@ function importAssetPrefix() {
     .replace(/^\/+|\/+$/g, "");
 }
 
-/** Determine an asset's import destination path, with an optional prefix. */
+/** Determine an asset's import destination path; a prefix places files directly in that folder. */
 function importAssetTarget(a, prefix) {
-  return prefix ? `${prefix}/${a}` : a;
+  return prefix ? `${prefix}/${basename(a)}` : a;
 }
 
 /** Global import folder mode: original | none | custom. */
@@ -679,7 +679,7 @@ function rewriteAssetPaths(data, prefix) {
     const trimmed = String(s).trim();
     if (trimmed && ASSET_EXT.test(trimmed) && !ASSET_SKIP.test(trimmed)) {
       const clean = trimmed.split("?")[0].replace(/^\/+/, "");
-      return `${prefix}/${clean}`;
+      return importAssetTarget(clean, prefix);
     }
     return null;
   };

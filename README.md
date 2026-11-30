@@ -236,9 +236,10 @@ Foundry-Installation.
 3. Gewünschte Dateien anhaken → importieren. Referenzierte Bilder/Maps werden
    automatisch mit wiederhergestellt.
 
-Der **Ziel-Ordner für Assets** ist ein Präfix relativ zu Foundrys Benutzer-Daten.
+Der **Ziel-Ordner für Assets** ist ein Ordner relativ zu Foundrys Benutzer-Daten; Assets werden direkt darin
+ohne Unterordner abgelegt.
 Bei `worlds/cyberpunk-red/custom/Items` wird `Item/Bungee_Cord.png` beispielsweise
-als `worlds/cyberpunk-red/custom/Items/Item/Bungee_Cord.png` abgelegt. Ohne Präfix
+als `worlds/cyberpunk-red/custom/Items/Bungee_Cord.png` abgelegt. Gleichnamige Dateien überschreiben sich. Ohne Präfix
 bleibt `Item/Bungee_Cord.png` direkt unterhalb der Benutzer-Daten.
 
 Das Modul liest beim Import direkt den aktuellen Stand aus GitHub – ein manuelles

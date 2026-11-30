@@ -55,7 +55,7 @@ test("world JSON imports into an unlocked target pack, preserving ID and applyin
 
   assert.equal(await ctx.importValue("Item", oldPath, tree, opts), "created");
   assert.equal(created[0][0]._id, id);
-  assert.equal(created[0][0].img, "worlds/example/custom/Items/Item/rope.png");
+  assert.equal(created[0][0].img, "worlds/example/custom/Items/rope.png");
   assert.equal(created[0][1].pack, pack.collection);
   assert.equal(created[0][1].keepId, true);
   assert.equal(await ctx.importValue("Item", oldPath, tree, opts), "updated");
