@@ -1,4 +1,4 @@
-# Foundry Git Sync (FoundryVTT v12)
+# Foundry Git Sync (FoundryVTT v12 and v13)
 
 🇬🇧 English (this file) · 🇩🇪 [Deutsch](README.md)
 
@@ -31,9 +31,9 @@ the Foundry interface**, with no server and no terminal required.
 
 ### What you need
 
-- A **FoundryVTT v12** installation (you, as **Game Master/GM**). The module
-  is currently released and tested for v12 only; the automated tests do not
-  cover Foundry integration (see [Compatibility](#compatibility)).
+- A **FoundryVTT v12 or v13** installation (you, as **Game Master/GM**).
+  v13 is enabled but has not yet been tested in an actual Foundry v13 world
+  (see [Compatibility](#compatibility)).
 - A free **GitHub account**.
 
 **Quick start:**
@@ -332,20 +332,12 @@ folder/Fixed folder") therefore doesn't apply here.
 
 ## Compatibility
 
-- **Target version:** FoundryVTT **v12**. The automated tests in this
-  repository cover the pure mapping logic of the optional `compendium-builder`
-  (`node --test compendium-builder/test.mjs`), not the Foundry integration.
-  Buttons, dialogs, and export/import workflows should therefore be tested
-  separately in a Foundry instance.
-- **Supported version:** `module.json` sets `minimum`, `verified`, and
-  `maximum` to **12**. The module is currently **tested on Foundry v12 only**
-  and can only be installed and enabled there.
-- **v13 (not yet supported):** Foundry v13 renamed the internal "hooks" for
-  sidebar right-click menus, and passes a native HTML element instead of a
-  jQuery object to callback functions. As a precaution, the code registers
-  **both** variants (v12 **and** v13 hook names) and automatically detects
-  both argument shapes. Until a full test on a real v13 world has been done,
-  however, v13 remains excluded in `module.json`.
+- **Versions:** The manifest permits FoundryVTT **v12 and v13**; `verified`
+  remains **12** because no test in a real v13 world has been performed yet.
+  The v13 APIs were checked against the documentation.
+- **Tests:** Automated tests check module logic with mocked Foundry APIs, not
+  actual Foundry integration. Test the buttons, dialogs, and import/export in
+  a v13 test world first. Back up before upgrading or importing across versions.
 - **Feedback welcome:** if you notice anything, please file it as an issue in
   the repository.
 

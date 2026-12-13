@@ -89,6 +89,14 @@ function basename(p) {
   return i >= 0 ? p.slice(i + 1) : p;
 }
 
+function filePicker() {
+  return foundry.applications?.apps?.FilePicker?.implementation ?? FilePicker;
+}
+
+function documentClass(type) {
+  return (foundry.utils.getDocumentClass ?? getDocumentClass)(type);
+}
+
 /** Recursively create a directory in the Data area if it does not exist. */
 async function ensureDir(path) {
   const parts = path.split("/").filter(Boolean);
@@ -96,7 +104,7 @@ async function ensureDir(path) {
   for (const part of parts) {
     current = current ? `${current}/${part}` : part;
     try {
-      await FilePicker.createDirectory("data", current);
+      await filePicker().createDirectory("data", current);
     } catch (err) {
       // Ignore if it already exists; propagate all other errors.
       if (!/exist/i.test(err?.message ?? "")) throw err;
@@ -198,7 +206,7 @@ async function gitBlobSha1(text) {
 
 async function uploadBytes(dir, name, bytes) {
   const file = new File([bytes], name);
-  await FilePicker.upload("data", dir, file, {}, { notify: false });
+  await filePicker().upload("data", dir, file, {}, { notify: false });
 }
 
 /* -------------------------------------------------------------------------- */
@@ -810,7 +818,7 @@ function assertImportCompatible(type, data) {
  * replacement data the way document construction in `create()` does.
  */
 function migrateImportData(type, data) {
-  const cls = getDocumentClass(type);
+  const cls = documentClass(type);
   if (typeof cls?.migrateDataSafe === "function") cls.migrateDataSafe(data);
   return data;
 }
@@ -847,7 +855,7 @@ async function filterImportSelection(values, compatByValue) {
 async function importDataDoc(type, data, folderOpts = {}) {
   assertImportCompatible(type, data);
   migrateImportData(type, data);
-  const cls = getDocumentClass(type);
+  const cls = documentClass(type);
   const collection = TYPE_CONFIG[type].collection();
   const existing = data._id ? collection.get(data._id) : null;
   const overwrite = game.settings.get(MODULE_ID, "overwriteImport");
@@ -1072,7 +1080,7 @@ async function compendiumImportDeltaStatus(meta, data, flatten, withAssets) {
 async function importCompendiumDataDoc(pack, data, path = foundry.utils.getProperty(data, `flags.${MODULE_ID}.compendium.folderPath`)) {
   assertImportCompatible(pack.documentName, data);
   migrateImportData(pack.documentName, data);
-  const cls = getDocumentClass(pack.documentName);
+  const cls = documentClass(pack.documentName);
   const existing = data._id ? await pack.getDocument(data._id) : null;
   const overwrite = game.settings.get(MODULE_ID, "overwriteImport");
   data.folder = Array.isArray(path) && path.length ? await ensureCompendiumFolderPath(pack, path) : null;
@@ -2131,7 +2139,8 @@ function addContextMenuEntry(type, entryOptions) {
  */
 function injectActionButtons(html, onExport, onImport) {
   if (!game.user.isGM) return;
-  const root = html instanceof jQuery ? html[0] : html;
+  const root = html?.jquery ? html[0] : html;
+  if (!root?.querySelector) return;
   const header = root.querySelector(".directory-header");
   if (!header || header.querySelector(".gos-buttons")) return;
 
@@ -2280,7 +2289,11 @@ Hooks.once("setup", () => {
     // Register both context-menu hook names (v12 and v13; see TYPE_CONFIG).
     // Only one hook fires per Foundry version, so this cannot add duplicate entries.
     Hooks.on(cfg.contextHook, (html, entryOptions) => addContextMenuEntry(type, entryOptions));
-    Hooks.on(cfg.contextHookV13, (html, entryOptions) => addContextMenuEntry(type, entryOptions));
+    Hooks.on(cfg.contextHookV13, (app, entryOptions) => {
+      const Compendium = foundry.applications?.sidebar?.apps?.Compendium;
+      if (Compendium && app instanceof Compendium) return;
+      addContextMenuEntry(type, entryOptions);
+    });
     Hooks.on(cfg.renderHook, (app, html) => injectDirectoryButtons(type, html));
   }
   // The compendium sidebar needs its own render hook because compendiums are

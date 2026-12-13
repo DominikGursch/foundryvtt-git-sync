@@ -6,9 +6,9 @@ import { createContext, runInContext } from "node:vm";
 
 const source = readFileSync(new URL("./scripts/main.js", import.meta.url), "utf8");
 
-function loadModule(fetch) {
+function loadModule(fetch, hooks = { once() {} }) {
   const context = createContext({
-    Hooks: { once() {} },
+    Hooks: hooks,
     game: {
       i18n: { format: (key) => key },
       settings: { get: (_, key) => ({ githubRepo: "example/content", githubToken: "test" })[key] }
@@ -171,4 +171,127 @@ test("historical duplicate paths are not chosen arbitrarily", () => {
   const index = indexExportPaths(new Map([[oldPath, "old"], [newPath, "new"]]));
   assert.equal(resolveExportPath(newPath, index), newPath);
   assert.equal(resolveExportPath(`items/Third_name__${id}.json`, index), null);
+});
+
+test("v13 uses the configured FilePicker implementation for asset directories and uploads", async () => {
+  const ctx = loadModule();
+  const calls = [];
+  ctx.File = class File { constructor(parts, name) { this.name = name; } };
+  ctx.foundry.applications = { apps: { FilePicker: { implementation: {
+    createDirectory: async (source, path) => calls.push(["directory", source, path]),
+    upload: async (source, path, file) => calls.push(["upload", source, path, file.name])
+  } } } };
+  await ctx.ensureDir("worlds/test");
+  await ctx.uploadBytes("worlds/test", "rope.png", new Uint8Array([1]));
+  assert.deepEqual(calls, [
+    ["directory", "data", "worlds"],
+    ["directory", "data", "worlds/test"],
+    ["upload", "data", "worlds/test", "rope.png"]
+  ]);
+});
+
+test("v12 retains the legacy FilePicker and document class APIs", async () => {
+  const ctx = loadModule();
+  const calls = [];
+  ctx.FilePicker = { createDirectory: async (source, path) => calls.push([source, path]) };
+  ctx.getDocumentClass = (type) => ({ type });
+  await ctx.ensureDir("assets");
+  assert.deepEqual(calls, [["data", "assets"]]);
+  assert.equal(ctx.documentClass("Item").type, "Item");
+  ctx.foundry.utils.getDocumentClass = (type) => ({ type: `v13-${type}` });
+  assert.equal(ctx.documentClass("Item").type, "v13-Item");
+});
+
+test("v13 context hooks exclude compendiums and resolve native directory rows", () => {
+  const handlers = new Map();
+  const ctx = loadModule(undefined, {
+    on: (name, callback) => handlers.set(name, callback),
+    once: (name, callback) => { if (name === "setup") callback(); }
+  });
+  class Compendium {}
+  ctx.foundry.applications = { sidebar: { apps: { Compendium } } };
+  ctx.game.user = { isGM: true };
+  const options = [];
+  handlers.get("getItemContextOptions")(new Compendium(), options);
+  assert.equal(options.length, 0);
+  handlers.get("getItemContextOptions")({}, options);
+  assert.equal(options.length, 1);
+  assert.equal(options[0].condition(), true);
+  assert.equal(ctx.contextMenuDocumentId({ closest: () => ({ dataset: { entryId: id } }) }), id);
+  assert.equal(ctx.contextMenuDocumentId({ jquery: "3.7", 0: { dataset: { documentId: id } } }), id);
+  const legacy = [];
+  handlers.get("getItemDirectoryEntryContext")({}, legacy);
+  assert.equal(legacy.length, 1);
+});
+
+test("directory buttons accept native v13 elements without a jQuery global", () => {
+  const ctx = loadModule();
+  ctx.game.user = { isGM: true };
+  const listeners = {};
+  const wrap = {
+    style: {},
+    querySelector: (selector) => ({ addEventListener: (_, listener) => { listeners[selector] = listener; } })
+  };
+  ctx.document = { createElement: () => wrap };
+  let inserted;
+  const header = { querySelector: () => null, appendChild: (node) => { inserted = node; } };
+  const root = { querySelector: (selector) => selector === ".directory-header" ? header : null };
+  let exported = false;
+  ctx.injectActionButtons(root, () => { exported = true; }, () => {});
+  assert.equal(inserted, wrap);
+  listeners[".gos-export"]();
+  assert.equal(exported, true);
+});
+
+test("v12 data is migrated before a v13 world item is created or overwritten", async () => {
+  const ctx = loadModule();
+  const writes = [];
+  let existing = null;
+  ctx.game.system = { id: "cyberpunk-red-core", version: "0.93.1" };
+  ctx.game.release = { generation: 13 };
+  ctx.game.version = "13.345";
+  ctx.game.items = { get: () => existing };
+  ctx.game.settings.get = (_, key) => key === "overwriteImport";
+  ctx.foundry.utils.isNewerVersion = (a, b) => {
+    const left = a.split(".").map(Number);
+    const right = b.split(".").map(Number);
+    for (let i = 0; i < Math.max(left.length, right.length); i++) {
+      if ((left[i] || 0) !== (right[i] || 0)) return (left[i] || 0) > (right[i] || 0);
+    }
+    return false;
+  };
+  ctx.foundry.utils.getDocumentClass = () => ({
+    migrateDataSafe: (data) => { data.system.migrated = true; },
+    create: async (data, options) => writes.push({ data, options })
+  });
+  const data = () => ({ _id: id, system: {}, _stats: {
+    systemId: "cyberpunk-red-core", systemVersion: "0.92.0", coreVersion: "12.331"
+  } });
+  assert.equal(ctx.checkImportCompatibility("Item", data()).level, "older");
+  assert.equal(await ctx.importDataDoc("Item", data(), { folderMode: "none" }), "created");
+  assert.equal(writes[0].data.system.migrated, true);
+  assert.equal(writes[0].options.keepId, true);
+  existing = { update: async (doc) => writes.push({ data: doc }) };
+  assert.equal(await ctx.importDataDoc("Item", data(), { folderMode: "none" }), "updated");
+  assert.equal(writes[1].data.system.migrated, true);
+});
+
+test("v13 selection dialog wires and confirms using the native element", async () => {
+  const ctx = loadModule();
+  const root = { querySelector: () => null, querySelectorAll: () => [] };
+  let rendered;
+  let confirmed;
+  ctx.foundry.applications = { api: { DialogV2: { wait: async (options) => {
+    const dialog = { element: root };
+    options.render(new Event("render"), dialog);
+    await options.buttons[0].callback(null, null, dialog);
+  } } } };
+  ctx.Event = Event;
+  await ctx.openSelectionDialog({
+    title: "Test", content: "", confirmLabel: "OK", confirmIcon: "test",
+    onRender: (element) => { rendered = element; },
+    onConfirm: (element) => { confirmed = element; }
+  });
+  assert.equal(rendered, root);
+  assert.equal(confirmed, root);
 });

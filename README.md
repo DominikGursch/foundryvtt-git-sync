@@ -1,4 +1,4 @@
-# Foundry Git Sync (FoundryVTT v12)
+# Foundry Git Sync (FoundryVTT v12 und v13)
 
 🇩🇪 Deutsch (diese Datei) · 🇬🇧 [English](README.en.md)
 
@@ -31,9 +31,9 @@ Items, Szenen, Journale und eigene Welt-Kompendien** – inklusive ihrer
 
 ### Was du brauchst
 
-- Eine **FoundryVTT v12**-Installation (du als **Spielleiter/GM**). Das Modul
-  ist aktuell nur für v12 freigegeben und getestet; die automatisierten Tests
-  prüfen nicht die Foundry-Integration (siehe [Kompatibilität](#kompatibilität)).
+- Eine **FoundryVTT v12- oder v13**-Installation (du als **Spielleiter/GM**).
+  v13 ist freigeschaltet, aber noch nicht in einer echten Foundry-v13-Welt
+  getestet (siehe [Kompatibilität](#kompatibilität)).
 - Ein kostenloses **GitHub-Konto**.
 
 **Schnellstart:**
@@ -322,21 +322,13 @@ gibt es bei Kompendium-Einträgen naturgemäß nicht – die Ordner-Verhalten-Ei
 
 ## Kompatibilität
 
-- **Zielversion:** FoundryVTT **v12**. Die automatisierten Tests im Repository
-  prüfen die reine Zuordnungslogik des optionalen `compendium-builder`
-  (`node --test compendium-builder/test.mjs`), nicht die Foundry-Integration.
-  Buttons, Dialoge sowie Export/Import sollten daher in einer Foundry-Instanz
-  separat geprüft werden.
-- **Freigegebene Version:** `module.json` setzt `minimum`, `verified` und
-  `maximum` auf **12**. Das Modul ist aktuell **nur auf Foundry v12 getestet**
-  und lässt sich auch nur dort installieren und aktivieren.
-- **v13 (noch nicht freigegeben):** Foundry v13 hat die internen „Hooks" für
-  Rechtsklick-Menüs in der Seitenleiste umbenannt und liefert an
-  Callback-Funktionen kein jQuery-Objekt mehr, sondern ein natives HTML-Element.
-  Der Code registriert vorsorglich **beide** Varianten (v12- **und**
-  v13-Hook-Namen) und erkennt beide Übergabeformen automatisch. Solange kein
-  vollständiger Test auf einer echten v13-Welt erfolgt ist, bleibt v13 in
-  `module.json` aber ausgeschlossen.
+- **Versionen:** FoundryVTT **v12 und v13** sind im Manifest zugelassen;
+  `verified` bleibt auf **12**, da noch kein Test in einer echten v13-Welt
+  durchgeführt wurde. Die v13-APIs wurden anhand der Dokumentation geprüft.
+- **Tests:** Die automatisierten Tests prüfen Modullogik mit simulierten
+  Foundry-APIs, aber keine echte Foundry-Integration. Buttons, Dialoge und
+  Import/Export sollten auf v13 zuerst in einer Testwelt geprüft werden.
+  Vor dem Update und vor versionsübergreifenden Importen ein Backup anlegen.
 - **Rückmeldung willkommen:** Falls dir etwas auffällt, melde es gerne als
   Issue im Repository.
 
