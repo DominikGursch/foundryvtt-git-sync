@@ -99,9 +99,11 @@ function documentClass(type) {
 
 /** Recursively create a directory in the Data area if it does not exist. */
 async function ensureDir(path) {
+  await sessionCredentials.authorize();
   const parts = path.split("/").filter(Boolean);
   let current = "";
   for (const part of parts) {
+    await sessionCredentials.authorize();
     current = current ? `${current}/${part}` : part;
     try {
       await filePicker().createDirectory("data", current);
@@ -205,6 +207,7 @@ async function gitBlobSha1(text) {
 }
 
 async function uploadBytes(dir, name, bytes) {
+  await sessionCredentials.authorize();
   const file = new File([bytes], name);
   await filePicker().upload("data", dir, file, {}, { notify: false });
 }
@@ -213,72 +216,237 @@ async function uploadBytes(dir, name, bytes) {
 /*  GitHub-API                                                                 */
 /* -------------------------------------------------------------------------- */
 
+class SyncSecurityError extends Error {}
+
+class GithubResponseError extends Error {
+  constructor(status) {
+    super(`GitHub ${Number(status)}`);
+    this.status = Number(status);
+  }
+}
+
+function assertGM() {
+  if (game.user?.isGM !== true) throw new SyncSecurityError(t("GOS.Security.GMOnly"));
+}
+
+// No token getter: only this closure can attach a credential to a request.
+const sessionCredentials = (() => {
+  let token = "";
+  let userId = null;
+  let migration;
+  let prompt;
+  let passwordInput;
+  const requests = new Set();
+
+  function clear() {
+    token = "";
+    userId = null;
+    if (passwordInput) passwordInput.value = "";
+    for (const controller of requests) controller.abort();
+    requests.clear();
+  }
+
+  function checkGM() {
+    if (game.user?.isGM !== true || (token && userId !== game.user.id)) {
+      clear();
+      throw new SyncSecurityError(t("GOS.Security.GMOnly"));
+    }
+  }
+
+  async function migrate() {
+    checkGM();
+    // Write only: never read or adopt the old, potentially exposed credential.
+    migration ??= (async () => {
+      try {
+        await game.settings.set(MODULE_ID, "githubToken", "");
+      } catch {
+        clear();
+        throw new SyncSecurityError(t("GOS.Security.MigrationFailed"));
+      }
+    })();
+    await migration;
+    checkGM();
+  }
+
+  async function manage() {
+    await migrate();
+    if (prompt) return prompt;
+    prompt = (async () => {
+      try {
+        await foundry.applications.api.DialogV2.wait({
+          window: { title: t("GOS.Security.Credentials") },
+          content: `<p>${t(token ? "GOS.Security.Configured" : "GOS.Security.NotConfigured")}</p>
+            <p>${t("GOS.Security.SessionOnly")}</p>
+            <label>${t("GOS.Settings.GithubToken.Name")}
+              <input type="password" name="gos-session-token" autocomplete="off" spellcheck="false"/>
+            </label>`,
+          rejectClose: false,
+          render: (event, dialog) => {
+            passwordInput = dialog.element.querySelector('input[name="gos-session-token"]');
+          },
+          close: () => { if (passwordInput) passwordInput.value = ""; },
+          buttons: [
+            {
+              action: "save", label: t("GOS.Security.Save"), default: true,
+              callback: (event, button, dialog) => {
+                checkGM();
+                const input = dialog.element.querySelector('input[name="gos-session-token"]');
+                const value = input.value.trim();
+                input.value = "";
+                if (!value || /[\s\x00-\x1f\x7f]/.test(value)) {
+                  throw new SyncSecurityError(t("GOS.Security.InvalidToken"));
+                }
+                clear();
+                token = value;
+                userId = game.user.id;
+              }
+            },
+            {
+              action: "clear", label: t("GOS.Security.Clear"),
+              callback: () => { checkGM(); clear(); }
+            },
+            { action: "cancel", label: t("GOS.Dialog.Cancel") }
+          ]
+        });
+      } catch (err) {
+        if (err instanceof SyncSecurityError) throw err;
+        throw new SyncSecurityError(t("GOS.Security.DialogFailed"));
+      } finally {
+        if (passwordInput) passwordInput.value = "";
+        passwordInput = null;
+        prompt = null;
+      }
+    })();
+    return prompt;
+  }
+
+  async function authorize() {
+    await migrate();
+    if (!token) throw new SyncSecurityError(t("GOS.Notify.NoToken"));
+  }
+
+  async function prepare() {
+    await migrate();
+    if (!token) await manage();
+    await authorize();
+  }
+
+  async function request(path, { method = "GET", body } = {}) {
+    await authorize();
+    const { repo } = ghConfig();
+    const prefix = `/repos/${repo}/`;
+    const component = "(?!\\.{1,2}(?:\\?|$))(?:[A-Za-z0-9_.~-]|%[0-9A-Fa-f]{2})+";
+    const endpoints = {
+      GET: new RegExp(`^git/(?:ref/heads/${component}|(?:commits|blobs)/${component}|trees/${component}(?:\\?recursive=1)?)$`),
+      POST: /^git\/(?:blobs|trees|commits|refs)$/,
+      PATCH: new RegExp(`^git/refs/heads/${component}$`),
+      PUT: /^contents\/\.gitkeep$/
+    };
+    let url;
+    try {
+      url = new URL(`https://api.github.com${path}`);
+    } catch {
+      throw new SyncSecurityError(t("GOS.Security.InvalidEndpoint"));
+    }
+    if (!path.startsWith(prefix) || !endpoints[method]?.test(path.slice(prefix.length))
+      || url.origin !== "https://api.github.com" || url.username || url.password
+      || `${url.pathname}${url.search}` !== path || url.hash) {
+      throw new SyncSecurityError(t("GOS.Security.InvalidEndpoint"));
+    }
+    checkGM();
+    if (!token) throw new SyncSecurityError(t("GOS.Notify.NoToken"));
+    const controller = new AbortController();
+    requests.add(controller);
+    try {
+      const res = await fetch(url.href, {
+        method, cache: "no-store", credentials: "omit", redirect: "error", signal: controller.signal,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.github+json",
+          "X-GitHub-Api-Version": "2022-11-28",
+          ...(body ? { "Content-Type": "application/json" } : {})
+        },
+        body: body ? JSON.stringify(body) : undefined
+      });
+      checkGM();
+      if (!token || controller.signal.aborted) throw new SyncSecurityError(t("GOS.Notify.NoToken"));
+      if (res.redirected) throw new SyncSecurityError(t("GOS.Security.InvalidEndpoint"));
+      if (!res.ok) {
+        throw new GithubResponseError(res.status);
+      }
+      const data = res.status === 204 ? null : await res.json();
+      checkGM();
+      if (!token || controller.signal.aborted) throw new SyncSecurityError(t("GOS.Notify.NoToken"));
+      return data;
+    } catch (err) {
+      checkGM();
+      if (controller.signal.aborted) throw new SyncSecurityError(t("GOS.Notify.NoToken"));
+      if (err instanceof SyncSecurityError || err instanceof GithubResponseError) throw err;
+      // Fetch errors and response bodies may contain credentials. Never forward them.
+      throw new Error(t("GOS.Security.RequestFailed"));
+    } finally {
+      requests.delete(controller);
+    }
+  }
+
+  globalThis.addEventListener?.("pagehide", clear);
+  return { migrate, manage, prepare, authorize, request };
+})();
+
+async function openCredentialDialog() {
+  assertGM();
+  await sessionCredentials.manage();
+}
+
 function ghConfig() {
+  assertGM();
   const repo = (game.settings.get(MODULE_ID, "githubRepo") || "")
     .trim()
     .replace(/^https?:\/\/github\.com\//i, "")
     .replace(/\.git$/i, "")
     .replace(/^\/+|\/+$/g, "");
-  const token = (game.settings.get(MODULE_ID, "githubToken") || "").trim();
+  if (!/^[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+$/.test(repo) || [".", ".."].includes(repo.split("/")[1])) {
+    throw new SyncSecurityError(t("GOS.Notify.BadRepo"));
+  }
   const branch = (game.settings.get(MODULE_ID, "githubBranch") || "main").trim();
-  return { repo, token, branch };
+  return { repo, branch };
 }
 
 async function ghApi(path, { method = "GET", body } = {}) {
-  const { token } = ghConfig();
-  if (!token) throw new Error(t("GOS.Notify.NoToken"));
-  const res = await fetch(`https://api.github.com${path}`, {
-    method,
-    cache: "no-store", // Prevent the browser from returning stale data when reading the branch tip again.
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: "application/vnd.github+json",
-      "X-GitHub-Api-Version": "2022-11-28",
-      ...(body ? { "Content-Type": "application/json" } : {})
-    },
-    body: body ? JSON.stringify(body) : undefined
-  });
-  if (!res.ok) {
-    const txt = await res.text().catch(() => "");
-    throw new Error(`GitHub ${res.status}: ${txt.slice(0, 200)}`);
-  }
-  return res.status === 204 ? null : res.json();
+  assertGM();
+  return sessionCredentials.request(path, { method, body });
 }
 
 /** Upload multiple files in a single commit using the Git Data API. */
 async function githubPushFiles(files, message, onProgress = null) {
+  await sessionCredentials.authorize();
   const { repo, branch } = ghConfig();
   if (!repo.includes("/")) throw new Error(t("GOS.Notify.BadRepo"));
 
   let baseSha = null;
   let baseTree = null;
   try {
-    const ref = await ghApi(`/repos/${repo}/git/ref/heads/${branch}`);
+    const ref = await ghApi(`/repos/${repo}/git/ref/heads/${encodeURIComponent(branch)}`);
     baseSha = ref.object.sha;
-    const commit = await ghApi(`/repos/${repo}/git/commits/${baseSha}`);
+    const commit = await ghApi(`/repos/${repo}/git/commits/${encodeURIComponent(baseSha)}`);
     baseTree = commit.tree.sha;
   } catch (err) {
+    if (!(err instanceof GithubResponseError) || ![404, 409].includes(err.status)) throw err;
     // The repository/branch is empty. The Git Data API rejects a completely
     // empty repository (no commits) with 409, so create the first commit via
     // the Contents API.
-    try {
-      await ghApi(`/repos/${repo}/contents/.gitkeep`, {
-        method: "PUT",
-        body: {
-          message: "Foundry Git Sync: Repository initialized",
-          content: "",
-          branch
-        }
-      });
-      const ref = await ghApi(`/repos/${repo}/git/ref/heads/${branch}`);
-      baseSha = ref.object.sha;
-      const commit = await ghApi(`/repos/${repo}/git/commits/${baseSha}`);
-      baseTree = commit.tree.sha;
-    } catch (err2) {
-      // Fall back to no base (initial commit via the Git Data API).
-      baseSha = null;
-      baseTree = null;
-    }
+    await ghApi(`/repos/${repo}/contents/.gitkeep`, {
+      method: "PUT",
+      body: {
+        message: "Foundry Git Sync: Repository initialized",
+        content: "",
+        branch
+      }
+    });
+    const ref = await ghApi(`/repos/${repo}/git/ref/heads/${encodeURIComponent(branch)}`);
+    baseSha = ref.object.sha;
+    const commit = await ghApi(`/repos/${repo}/git/commits/${encodeURIComponent(baseSha)}`);
+    baseTree = commit.tree.sha;
   }
 
   const blobs = [];
@@ -293,9 +461,9 @@ async function githubPushFiles(files, message, onProgress = null) {
 
   // Fetch the current branch state (tip commit and corresponding tree).
   const readBase = async () => {
-    const ref = await ghApi(`/repos/${repo}/git/ref/heads/${branch}`);
+    const ref = await ghApi(`/repos/${repo}/git/ref/heads/${encodeURIComponent(branch)}`);
     const sha = ref.object.sha;
-    const commit = await ghApi(`/repos/${repo}/git/commits/${sha}`);
+    const commit = await ghApi(`/repos/${repo}/git/commits/${encodeURIComponent(sha)}`);
     return { sha, tree: commit.tree.sha };
   };
 
@@ -325,7 +493,7 @@ async function githubPushFiles(files, message, onProgress = null) {
 
     try {
       if (baseSha) {
-        await ghApi(`/repos/${repo}/git/refs/heads/${branch}`, { method: "PATCH", body: { sha: commit.sha } });
+        await ghApi(`/repos/${repo}/git/refs/heads/${encodeURIComponent(branch)}`, { method: "PATCH", body: { sha: commit.sha } });
       } else {
         await ghApi(`/repos/${repo}/git/refs`, { method: "POST", body: { ref: `refs/heads/${branch}`, sha: commit.sha } });
       }
@@ -333,8 +501,8 @@ async function githubPushFiles(files, message, onProgress = null) {
       return commit.sha;
     } catch (err) {
       lastErr = err;
-      const msg = String(err?.message ?? "");
-      const conflict = /not a fast forward|fast-forward|reference already exists|422/i.test(msg);
+      if (err instanceof SyncSecurityError) throw err;
+      const conflict = err instanceof GithubResponseError && [409, 422].includes(err.status);
       if (!conflict || attempt >= maxAttempts) break;
       // The branch advanced; wait briefly, fetch its latest state, and retry.
       await sleep(300 * attempt); // 300ms, 600ms, 900ms, ...
@@ -358,19 +526,20 @@ async function readGithubTree(repo, ref) {
 }
 
 async function githubTree() {
+  await sessionCredentials.authorize();
   const { repo, branch } = ghConfig();
   try {
     return await readGithubTree(repo, branch);
   } catch (err) {
     // A missing branch or an empty repository has no exported documents yet.
-    if (/^GitHub (404|409):/.test(err.message)) return new Map();
+    if (err instanceof GithubResponseError && [404, 409].includes(err.status)) return new Map();
     throw err;
   }
 }
 
 async function githubReadBlob(sha) {
   const { repo } = ghConfig();
-  const blob = await ghApi(`/repos/${repo}/git/blobs/${sha}`);
+  const blob = await ghApi(`/repos/${repo}/git/blobs/${encodeURIComponent(sha)}`);
   return base64ToBytes(blob.content);
 }
 
@@ -468,6 +637,7 @@ async function exportDocument(doc, opts = {}) {
  * `opts.flattenAssets` overrides the global setting for this export.
  */
 async function exportDocuments(docs, opts = {}) {
+  await sessionCredentials.prepare();
   const withAssets = syncAssets();
   const flatten = opts.flattenAssets ?? exportFlattenAssets();
   const jsonWrites = [];
@@ -505,6 +675,7 @@ async function pushExportBundle(jsonWrites, assetMap) {
         files.push({ path: `assets/${dest}`, bytes: await fetchBytes(dataUrl(src)) });
         assets++;
       } catch (err) {
+        if (err instanceof SyncSecurityError) throw err;
         console.warn(`${MODULE_ID} | Asset übersprungen: ${src}`, err);
       }
     }
@@ -575,6 +746,7 @@ function documentContentStatus(localJson, remoteData) {
  * timestamps alone do not make a document changed.
  */
 async function exportDeltaStatus({ folder, fileName, json }, tree, exportPaths) {
+  await sessionCredentials.authorize();
   const path = resolveExportPath(`${folder}/${fileName}`, exportPaths);
   if (path === null) return "changed"; // Historical duplicates need attention.
   const remoteSha = tree.get(path);
@@ -583,6 +755,7 @@ async function exportDeltaStatus({ folder, fileName, json }, tree, exportPaths) 
     if (await gitBlobSha1(json) === remoteSha) return "unchanged";
     return documentContentStatus(json, await readEntryData(path, tree));
   } catch (err) {
+    if (err instanceof SyncSecurityError) throw err;
     console.warn(`${MODULE_ID} | Sync-Status konnte nicht ermittelt werden: ${path}`, err);
     return null;
   }
@@ -603,6 +776,7 @@ function importDeltaStatus(type, entry, data, flatten, withAssets, collection = 
 
 /** List available import entries for a type: [{ value, base }]. */
 async function listImportEntries(type) {
+  await sessionCredentials.prepare();
   const cfg = TYPE_CONFIG[type];
   const tree = await githubTree();
   const prefix = `${cfg.folder}/`;
@@ -642,8 +816,10 @@ function importFolderName() {
 
 /** Create a folder hierarchy in the sidebar by name and return the leaf ID. */
 async function ensureFolderPath(type, names) {
+  await sessionCredentials.authorize();
   let parentId = null;
   for (const name of names) {
+    await sessionCredentials.authorize();
     if (!name) continue;
     let folder = game.folders.find(
       (f) => f.type === type && f.name === name && (f.folder?.id ?? null) === parentId
@@ -723,6 +899,7 @@ async function restoreAssetsGithub(data, tree, prefix = "") {
       if (dir) await ensureDir(dir);
       await uploadBytes(dir, basename(target), bytes);
     } catch (err) {
+      if (err instanceof SyncSecurityError) throw err;
       console.warn(`${MODULE_ID} | Asset-Restore übersprungen: ${a}`, err);
     }
   }
@@ -853,6 +1030,7 @@ async function filterImportSelection(values, compatByValue) {
 
 /** Create or update a document from loaded data. */
 async function importDataDoc(type, data, folderOpts = {}) {
+  await sessionCredentials.authorize();
   assertImportCompatible(type, data);
   migrateImportData(type, data);
   const cls = documentClass(type);
@@ -864,6 +1042,7 @@ async function importDataDoc(type, data, folderOpts = {}) {
   const mode = folderOpts.folderMode ?? importFolderMode();
   const name = folderOpts.folderName ?? importFolderName();
   await resolveImportFolder(type, data, mode, name);
+  await sessionCredentials.authorize();
 
   if (existing) {
     if (overwrite) {
@@ -887,6 +1066,7 @@ async function importDataDoc(type, data, folderOpts = {}) {
  * ({ assetPrefix, folderMode, folderName, packCollection }).
  */
 async function importValue(type, value, tree = null, opts = {}) {
+  await sessionCredentials.prepare();
   const pack = opts.packCollection ? getImportTargetPack(type, opts.packCollection) : null;
   const withAssets = syncAssets();
   const prefix = opts.assetPrefix ?? importAssetPrefix();
@@ -933,7 +1113,8 @@ function getImportTargetPack(type, collection) {
   return pack;
 }
 
-function createWorldPack(type, label, name) {
+async function createWorldPack(type, label, name) {
+  await sessionCredentials.authorize();
   const cls = foundry.documents?.collections?.CompendiumCollection ?? CompendiumCollection;
   return cls.createCompendium({ type, label, name });
 }
@@ -987,8 +1168,10 @@ async function resolveOrCreateWorldPack(type, meta, packCache) {
  * earlier in this import run instead of creating duplicates.
  */
 async function ensureCompendiumFolderPath(pack, names) {
+  await sessionCredentials.authorize();
   let parentId = null;
   for (const name of names) {
+    await sessionCredentials.authorize();
     if (!name) continue;
     let folder = pack.folders.find(
       (f) => f.name === name && (f.folder?.id ?? null) === parentId
@@ -1032,6 +1215,7 @@ function buildCompendiumExportJson(doc, pack, flatten, withAssets) {
 
 /** Export multiple compendium documents. `entries`: [{ doc, pack }]. */
 async function exportCompendiumDocuments(entries, opts = {}) {
+  await sessionCredentials.prepare();
   const withAssets = syncAssets();
   const flatten = opts.flattenAssets ?? exportFlattenAssets();
   const jsonWrites = [];
@@ -1078,12 +1262,14 @@ async function compendiumImportDeltaStatus(meta, data, flatten, withAssets) {
  * leaf folder ID.
  */
 async function importCompendiumDataDoc(pack, data, path = foundry.utils.getProperty(data, `flags.${MODULE_ID}.compendium.folderPath`)) {
+  await sessionCredentials.authorize();
   assertImportCompatible(pack.documentName, data);
   migrateImportData(pack.documentName, data);
   const cls = documentClass(pack.documentName);
   const existing = data._id ? await pack.getDocument(data._id) : null;
   const overwrite = game.settings.get(MODULE_ID, "overwriteImport");
   data.folder = Array.isArray(path) && path.length ? await ensureCompendiumFolderPath(pack, path) : null;
+  await sessionCredentials.authorize();
 
   if (existing) {
     if (overwrite) {
@@ -1107,6 +1293,7 @@ async function importCompendiumDataDoc(pack, data, path = foundry.utils.getPrope
  * (see resolveOrCreateWorldPack).
  */
 async function importCompendiumValue(value, tree, opts, packCache) {
+  await sessionCredentials.prepare();
   const withAssets = syncAssets();
   const prefix = opts.assetPrefix ?? importAssetPrefix();
   const sha = tree.get(value);
@@ -1733,6 +1920,7 @@ async function openSelectionDialog({ title, content, confirmLabel, confirmIcon, 
       });
       return;
     } catch (err) {
+      if (err instanceof SyncSecurityError) throw err;
       console.error(`${MODULE_ID} | DialogV2 fehlgeschlagen, Fallback auf Dialog`, err);
     }
   }
@@ -1774,6 +1962,7 @@ async function openSelectionDialog({ title, content, confirmLabel, confirmIcon, 
 
 /** Open the export dialog for a document type. */
 async function openExportDialog(type) {
+  await sessionCredentials.prepare();
   const cfg = TYPE_CONFIG[type];
   const label = game.i18n.localize(`DOCUMENT.${type}`) || type;
   const docs = cfg.collection().contents.sort((a, b) => a.name.localeCompare(b.name));
@@ -1785,6 +1974,7 @@ async function openExportDialog(type) {
   try {
     tree = await githubTree();
   } catch (err) {
+    if (err instanceof SyncSecurityError) throw err;
     console.warn(`${MODULE_ID} | Sync-Status konnte nicht ermittelt werden`, err);
   }
   const withAssets = syncAssets();
@@ -1818,6 +2008,7 @@ async function openExportDialog(type) {
     confirmLabel: t("GOS.Dialog.ExportButton"),
     confirmIcon: "fa-solid fa-code-branch",
     onConfirm: async (root) => {
+      assertGM();
       const ids = readSelected(root);
       if (!ids.length) return ui.notifications.warn(t("GOS.Dialog.NothingSelected"));
       const selected = ids.map((id) => cfg.collection().get(id)).filter(Boolean);
@@ -1840,6 +2031,7 @@ async function openExportDialog(type) {
  * (selection value "<pack.collection>::<id>").
  */
 async function openCompendiumExportDialog() {
+  await sessionCredentials.prepare();
   const label = t("GOS.Dialog.CompendiaLabel");
   const packs = worldPacks();
   if (!packs.length) {
@@ -1850,6 +2042,7 @@ async function openCompendiumExportDialog() {
   try {
     tree = await githubTree();
   } catch (err) {
+    if (err instanceof SyncSecurityError) throw err;
     console.warn(`${MODULE_ID} | Sync-Status konnte nicht ermittelt werden`, err);
   }
   const withAssets = syncAssets();
@@ -1882,6 +2075,7 @@ async function openCompendiumExportDialog() {
     confirmLabel: t("GOS.Dialog.ExportButton"),
     confirmIcon: "fa-solid fa-code-branch",
     onConfirm: async (root) => {
+      assertGM();
       const values = readSelected(root);
       if (!values.length) return ui.notifications.warn(t("GOS.Dialog.NothingSelected"));
       const selected = [];
@@ -1924,6 +2118,7 @@ function buildImportImgInfo(rawImg, tree) {
 
 /** Open the import dialog for a document type. */
 async function openImportDialog(type) {
+  await sessionCredentials.prepare();
   const label = game.i18n.localize(`DOCUMENT.${type}`) || type;
   const items = await listImportEntries(type);
 
@@ -1945,11 +2140,13 @@ async function openImportDialog(type) {
       try {
         data = await readEntryData(it.value, tree);
       } catch (err) {
+        if (err instanceof SyncSecurityError) throw err;
         console.warn(`${MODULE_ID} | Vorschau übersprungen: ${it.value}`, err);
       }
       try {
         if (data) status = importDeltaStatus(type, it, data, flatten, withAssets);
       } catch (err) {
+        if (err instanceof SyncSecurityError) throw err;
         console.warn(`${MODULE_ID} | Sync-Status konnte nicht ermittelt werden: ${it.value}`, err);
       }
       loaded++;
@@ -1977,6 +2174,7 @@ async function openImportDialog(type) {
     confirmIcon: "fa-solid fa-download",
     onRender: (root) => wireImportDestination(root, type, entries, flatten, withAssets),
     onConfirm: async (root) => {
+      assertGM();
       const selected = readSelected(root);
       if (!selected.length) return ui.notifications.warn(t("GOS.Dialog.NothingSelected"));
       const opts = readImportOptions(root);
@@ -1991,6 +2189,7 @@ async function openImportDialog(type) {
           opts.packCollection = getImportTargetPack(type, destination).collection;
         }
       } catch (err) {
+        if (err instanceof SyncSecurityError) throw err;
         console.error(`${MODULE_ID} | Import`, err);
         return ui.notifications.error(t("GOS.Notify.ImportError", { error: err.message }));
       }
@@ -2002,6 +2201,10 @@ async function openImportDialog(type) {
           await importValue(type, values[i], tree, opts);
           count++;
         } catch (err) {
+          if (err instanceof SyncSecurityError) {
+            progress.done("");
+            throw err;
+          }
           console.error(`${MODULE_ID} | Import`, err);
           ui.notifications.error(t("GOS.Notify.ImportError", { error: err.message }));
         }
@@ -2019,6 +2222,7 @@ async function openImportDialog(type) {
  * its stored metadata.
  */
 async function openCompendiumImportDialog() {
+  await sessionCredentials.prepare();
   const label = t("GOS.Dialog.CompendiaLabel");
   const tree = await githubTree();
   const items = listCompendiumImportEntriesFromTree(tree);
@@ -2039,12 +2243,14 @@ async function openCompendiumImportDialog() {
       try {
         data = await readEntryData(it.value, tree);
       } catch (err) {
+        if (err instanceof SyncSecurityError) throw err;
         console.warn(`${MODULE_ID} | Vorschau übersprungen: ${it.value}`, err);
       }
       const meta = data ? foundry.utils.getProperty(data, `flags.${MODULE_ID}.compendium`) : null;
       try {
         if (data) status = meta ? await compendiumImportDeltaStatus(meta, data, flatten, withAssets) : "new";
       } catch (err) {
+        if (err instanceof SyncSecurityError) throw err;
         console.warn(`${MODULE_ID} | Sync-Status konnte nicht ermittelt werden: ${it.value}`, err);
       }
       loaded++;
@@ -2069,6 +2275,7 @@ async function openCompendiumImportDialog() {
     confirmLabel: t("GOS.Dialog.ImportButton"),
     confirmIcon: "fa-solid fa-download",
     onConfirm: async (root) => {
+      assertGM();
       const selected = readSelected(root);
       if (!selected.length) return ui.notifications.warn(t("GOS.Dialog.NothingSelected"));
       const opts = readImportOptions(root);
@@ -2083,6 +2290,10 @@ async function openCompendiumImportDialog() {
           await importCompendiumValue(values[i], tree, opts, packCache);
           count++;
         } catch (err) {
+          if (err instanceof SyncSecurityError) {
+            progress.done("");
+            throw err;
+          }
           console.error(`${MODULE_ID} | Import`, err);
           ui.notifications.error(t("GOS.Notify.ImportError", { error: err.message }));
         }
@@ -2119,6 +2330,7 @@ function addContextMenuEntry(type, entryOptions) {
     icon: '<i class="fa-solid fa-code-branch"></i>',
     condition: () => game.user.isGM,
     callback: async (li) => {
+      assertGM();
       const id = contextMenuDocumentId(li);
       const doc = cfg.collection().get(id);
       if (!doc) return;
@@ -2154,6 +2366,7 @@ function injectActionButtons(html, onExport, onImport) {
 
   const surface = (fn) => () => {
     try {
+      assertGM();
       Promise.resolve(fn()).catch((err) => {
         console.error(`${MODULE_ID} | Dialog`, err);
         ui.notifications.error(t("GOS.Notify.DialogError", { error: err.message }));
@@ -2211,13 +2424,31 @@ Hooks.once("init", () => {
     default: "main"
   });
 
+  // Legacy registration exists solely so the GM can erase the old world value.
   game.settings.register(MODULE_ID, "githubToken", {
-    name: t("GOS.Settings.GithubToken.Name"),
-    hint: t("GOS.Settings.GithubToken.Hint"),
     scope: "world",
-    config: true,
+    config: false,
     type: String,
     default: ""
+  });
+
+  class SessionCredentialMenu extends foundry.applications.api.ApplicationV2 {
+    async render() {
+      try {
+        await openCredentialDialog();
+      } catch (err) {
+        ui.notifications.error(err instanceof SyncSecurityError ? err.message : t("GOS.Security.DialogFailed"));
+      }
+      return this;
+    }
+  }
+  game.settings.registerMenu(MODULE_ID, "sessionCredentials", {
+    name: t("GOS.Security.Credentials"),
+    label: t("GOS.Security.Manage"),
+    hint: t("GOS.Security.SessionOnly"),
+    icon: "fa-solid fa-key",
+    type: SessionCredentialMenu,
+    restricted: true
   });
 
   game.settings.register(MODULE_ID, "overwriteImport", {
@@ -2302,7 +2533,14 @@ Hooks.once("setup", () => {
   Hooks.on("renderCompendiumDirectory", (app, html) => injectCompendiumButtons(html));
 });
 
-Hooks.once("ready", () => {
+Hooks.once("ready", async () => {
+  if (game.user?.isGM !== true) return;
+  try {
+    await sessionCredentials.migrate();
+  } catch {
+    ui.notifications.error(t("GOS.Security.MigrationFailed"));
+    return;
+  }
   // Patch directories that have already rendered. Sidebar tabs render once
   // before this "ready" hook, so their render hooks will not fire again.
   // Without this, buttons would be missing from already-open tabs.

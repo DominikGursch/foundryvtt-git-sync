@@ -143,16 +143,46 @@ In Foundry: **Settings → Module Settings → "Foundry Git Sync"**:
 - **GitHub repository:** `YOUR_GITHUB_NAME/REPO_NAME` (e.g.
   `DominikGursch/foundry-content`)
 - **GitHub branch:** `main`
-- **GitHub token:** paste the copied token
 - **Sync assets:** leave enabled (images/maps included)
 
-Save – **done.** From now on you can export/import directly (see
-**[Day-to-day use](#day-to-day-use)**).
+Save the repository settings. As GM, open **GitHub session credentials** and
+enter the token in the password field, then choose **Set / replace token**.
+Alternatively, the module prompts when you start a GitHub operation without
+a session token. The dialog also provides **Clear token** and shows only
+configured/not-configured status; it never displays the saved token.
 
-> **Security:** the token lives in the world settings (only the GM can see
-> it). Use a **fine-grained** token scoped **only** to this one repo and
-> **only** to "Contents" – never your account password. Set an expiration
-> date if you like.
+> **Security change in 1.7.12:** Earlier versions stored the PAT in a world
+> setting readable by players. **Revoke any PAT previously entered there on
+> GitHub**, even after updating. UI restrictions did not protect it.
+> Use a new, expiring **fine-grained** PAT limited to the intended repository
+> and **Contents: read/write**, never your account password.
+
+### Credential migration and limitations
+
+After updating the module, reload all connected clients and enter the world
+as GM so cleanup runs. Do not keep older module clients connected.
+
+On GM startup, the module writes an empty value to the hidden legacy
+`git-object-sync.githubToken` world setting without reading or adopting its
+previous value. This is safe to repeat and leaves repository, branch, campaign
+data, and all other settings unchanged. If this write fails, GitHub operations
+and credential entry are blocked, and the GM is notified. Fix the setting-write
+failure and reload as GM. A player cannot run the migration.
+
+New tokens exist only in a private closure in the GM page's memory: not in
+Foundry settings/documents, browser storage, the public module API, hooks, or
+sockets. Each GM/browser tab must enter its own token. Reloading, leaving the
+page, or choosing **Clear token** discards it. Clearing/replacing also aborts
+in-flight module requests; requests already received by GitHub cannot be undone.
+Each operation and authenticated request checks GM authorization. PATs are sent
+only in authorization headers to `https://api.github.com`, with redirects
+disabled. API response bodies and raw transport exceptions are not shown in errors.
+
+This does not protect against malicious modules, browser extensions, developer
+tools, or other code running in the GM browser; they can observe typing or
+intercept network requests. JavaScript cannot guarantee physical memory erasure.
+Clearing the legacy setting cannot remove copies from older backups or player
+clients, so revocation is essential. No Foundry server modifications are needed.
 
 ### Controlling asset and folder paths (optional)
 
@@ -296,8 +326,8 @@ folder/Fixed folder") therefore doesn't apply here.
 ## When something doesn't work (troubleshooting)
 
 - **"GitHub 401" / "GitHub 403":** the token is missing, expired, or doesn't
-  have **Contents: Read and write** for the repo. Check the token in the
-  module settings (step 2.2/2.3).
+  have **Contents: Read and write** for the repo. Replace it in the
+  **GitHub session credentials** dialog (step 2.2/2.3).
 - **"GitHub 404":** the repository name is wrong (must be `owner/repo`) or
   the token doesn't have access to exactly this repo.
 - **Nothing to import:** nothing has been exported for this type yet, or the

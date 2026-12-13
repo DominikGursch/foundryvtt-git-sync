@@ -139,16 +139,51 @@ In Foundry: **Settings → Module Settings → „Foundry Git Sync"**:
 
 - **GitHub-Repository:** `DEIN_GITHUB_NAME/REPO_NAME` (z. B. `DominikGursch/foundry-content`)
 - **GitHub-Branch:** `main`
-- **GitHub-Token:** den kopierten Token einfügen
 - **Assets mitsichern:** aktiviert lassen (Bilder/Maps inklusive)
 
-Speichern – **fertig.** Ab jetzt kannst du direkt exportieren/importieren (siehe
-**[So benutzt du es im Alltag](#so-benutzt-du-es-im-alltag)**).
+Repository-Einstellungen speichern. Als GM **GitHub-Sitzungszugangsdaten**
+öffnen, den Token im Passwortfeld eingeben und **Token setzen / ersetzen**
+wählen. Alternativ fragt das Modul beim Start eines GitHub-Vorgangs nach einem
+fehlenden Sitzungstoken. Der Dialog bietet auch **Token entfernen** und zeigt
+nur den Status konfiguriert/nicht konfiguriert, niemals den hinterlegten Token.
 
-> **Sicherheit:** Der Token liegt in den Welt-Einstellungen (nur der GM sieht ihn).
-> Verwende einen **fein granularen** Token, der **nur** auf dieses eine Repo und
-> **nur** auf „Contents" beschränkt ist – niemals dein Konto-Passwort. Setze bei
-> Bedarf ein Ablaufdatum.
+> **Sicherheitsänderung in 1.7.12:** Frühere Versionen speicherten den PAT in
+> einer für Spieler lesbaren Welt-Einstellung. **Alle dort jemals eingetragenen
+> PATs auf GitHub widerrufen**, auch nach dem Update. Die eingeschränkte
+> Einstellungsoberfläche schützte den Token nicht.
+> Einen neuen, ablaufenden **fein granularen** PAT nur für das gewünschte Repo
+> mit **Contents: read/write** verwenden, niemals das Konto-Passwort.
+
+### Zugangsdaten-Migration und Grenzen
+
+Nach dem Modul-Update alle verbundenen Clients neu laden und die Welt als GM
+betreten, damit die Bereinigung läuft. Keine Clients mit alter Modulversion
+verbunden lassen.
+
+Beim GM-Start überschreibt das Modul die versteckte alte Welt-Einstellung
+`git-object-sync.githubToken` mit einem leeren Wert, ohne den bisherigen Wert
+auszulesen oder zu übernehmen. Dies ist beliebig wiederholbar; Repository,
+Branch, Kampagnendaten und alle anderen Einstellungen bleiben unverändert.
+Scheitert das Leeren, werden GitHub-Vorgänge und die Token-Eingabe blockiert
+und der GM informiert. Schreibfehler der Einstellung beheben und als GM neu
+laden. Spieler können die Migration nicht ausführen.
+
+Neue Token bleiben nur in einer privaten Closure im Speicher der GM-Seite:
+nicht in Foundry-Einstellungen/Dokumenten, Browser-Speichern, der öffentlichen
+Modul-API, Hooks oder Sockets. Jeder GM und Browser-Tab benötigt einen eigenen
+Sitzungstoken. Neuladen, Verlassen der Seite oder **Token entfernen** verwirft
+ihn. Entfernen/Ersetzen bricht auch laufende Modul-Anfragen ab; bereits bei
+GitHub eingegangene Anfragen können nicht rückgängig gemacht werden.
+Jeder Vorgang und jede authentifizierte Anfrage prüft die GM-Berechtigung.
+PATs werden nur im Authorization-Header an `https://api.github.com` gesendet,
+ohne Weiterleitungen. API-Fehlerantworten und rohe Netzwerkfehler erscheinen
+nicht in Fehlermeldungen.
+
+Dies schützt nicht vor bösartigen Modulen, Browser-Erweiterungen, Entwickler-
+Werkzeugen oder anderem Code im GM-Browser, der Eingaben oder Netzwerkanfragen
+beobachtet. JavaScript garantiert keine physische Speicherlöschung.
+Das Leeren entfernt keine Kopien aus alten Backups oder Spieler-Clients;
+deshalb ist der Widerruf zwingend. Keine Foundry-Server-Anpassungen erforderlich.
 
 ### Asset- und Ordner-Pfade steuern (optional)
 
@@ -288,7 +323,7 @@ gibt es bei Kompendium-Einträgen naturgemäß nicht – die Ordner-Verhalten-Ei
 ## Wenn etwas nicht klappt (Problemlösung)
 
 - **„GitHub 401" / „GitHub 403":** Der Token fehlt, ist abgelaufen oder hat nicht
-  **Contents: Read and write** für das Repo. Token in den Modul-Einstellungen prüfen
+  **Contents: Read and write** für das Repo. Im Dialog **GitHub-Sitzungszugangsdaten** ersetzen
   (Schritt 2.2/2.3).
 - **„GitHub 404":** Der Repository-Name ist falsch (muss `owner/repo` sein) oder der
   Token hat keinen Zugriff auf genau dieses Repo.
