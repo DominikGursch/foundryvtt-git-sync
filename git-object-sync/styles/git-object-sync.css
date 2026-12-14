@@ -148,11 +148,18 @@
   min-width: 0;
 }
 
-.gos-dialog input[type="checkbox"] {
+/* Use native checkbox rendering instead of Foundry's layered theme icons. */
+.git-object-sync-dialog .gos-dialog input[type="checkbox"] {
+  appearance: auto;
   flex: 0 0 auto;
   width: 16px;
   height: 16px;
   margin: 0;
+}
+
+.git-object-sync-dialog .gos-dialog input[type="checkbox"]::before,
+.git-object-sync-dialog .gos-dialog input[type="checkbox"]::after {
+  content: none;
 }
 
 .gos-dialog .gos-selected-count {

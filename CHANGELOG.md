@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.14 - Checkbox rendering fix
+
+- Fix checked boxes appearing twice in the import and export dialogs.
+
 ## 1.7.13 - Import and export dialogs
 
 - Separate search, options, and results. Align previews and status badges and
