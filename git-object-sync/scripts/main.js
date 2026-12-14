@@ -1342,19 +1342,18 @@ function deltaFilterOptionHtml() {
   return `
     <label class="gos-opt">
       <input type="checkbox" class="gos-opt-deltafilter" ${checked ? "checked" : ""}/>
-      <span>${t("GOS.Dialog.OptHideUnchanged")}</span>
+      <span>${escHtml(t("GOS.Dialog.OptHideUnchanged"))}</span>
     </label>`;
 }
 
-/** Export dialog options (flatten checkbox and delta filter). */
+/** Export dialog option for asset paths. */
 function exportOptionsHtml() {
   const flatten = exportFlattenAssets();
   return `
     <label class="gos-opt">
       <input type="checkbox" class="gos-opt-flatten" ${flatten ? "checked" : ""}/>
-      <span>${t("GOS.Dialog.OptFlatten")}</span>
-    </label>
-    ${deltaFilterOptionHtml()}`;
+      <span>${escHtml(t("GOS.Dialog.OptFlatten"))}</span>
+    </label>`;
 }
 
 /** Read the selected export options from the dialog. */
@@ -1363,9 +1362,50 @@ function readExportOptions(root) {
   return { flattenAssets: cb ? cb.checked : undefined };
 }
 
-/** Import dialog options (asset destination, folder mode, and delta filter). */
+function assetTargetOptionHtml() {
+  return `
+    <div class="gos-opt gos-opt--col">
+      <span>${escHtml(t("GOS.Dialog.OptAssetTarget"))}</span>
+      <div class="gos-asset-target">
+        <input type="text" class="gos-opt-assetprefix" value="${escHtml(importAssetPrefix())}" placeholder="worlds/cyberpunk-red/custom/Items" aria-label="${escHtml(t("GOS.Dialog.OptAssetTarget"))}"/>
+        <button type="button" class="gos-asset-picker" title="${escHtml(t("GOS.Dialog.BrowseAssetTarget"))}" aria-label="${escHtml(t("GOS.Dialog.BrowseAssetTarget"))}"><i class="fa-solid fa-folder-open" aria-hidden="true"></i></button>
+      </div>
+    </div>`;
+}
+
+function wireAssetTargetPicker(root) {
+  const button = root.querySelector(".gos-asset-picker");
+  const input = root.querySelector(".gos-opt-assetprefix");
+  if (!button || !input) return;
+  button.addEventListener("click", async () => {
+    try {
+      assertGM();
+      const Picker = filePicker();
+      const picker = new Picker({
+        type: "folder",
+        activeSource: "data",
+        current: input.value.trim(),
+        callback: (path) => {
+          assertGM();
+          if (picker.activeSource !== "data") {
+            ui.notifications.warn(t("GOS.Dialog.AssetDataSourceOnly"));
+            return;
+          }
+          input.value = path;
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      });
+      await picker.render(true);
+    } catch (err) {
+      if (err instanceof SyncSecurityError) throw err;
+      console.error(`${MODULE_ID} | File picker failed`, err);
+      ui.notifications.error(t("GOS.Dialog.AssetPickerError"));
+    }
+  });
+}
+
+/** Import dialog options for the document destination and asset paths. */
 function importOptionsHtml(type) {
-  const prefix = importAssetPrefix();
   const mode = importFolderMode();
   const name = importFolderName();
   const opt = (v, label) =>
@@ -1385,10 +1425,7 @@ function importOptionsHtml(type) {
       <span>${t("GOS.Dialog.ImportPackName")}</span>
       <input type="text"/>
     </label>
-    <label class="gos-opt gos-opt--col">
-      <span>${t("GOS.Dialog.OptAssetTarget")}</span>
-      <input type="text" class="gos-opt-assetprefix" value="${escHtml(prefix)}" placeholder="z. B. git-import"/>
-    </label>
+    ${assetTargetOptionHtml()}
     <label class="gos-opt gos-opt--col gos-opt-world-folder">
       <span>${t("GOS.Dialog.OptFolderMode")}</span>
       <select class="gos-opt-foldermode">
@@ -1400,8 +1437,7 @@ function importOptionsHtml(type) {
     <label class="gos-opt gos-opt--col gos-opt-world-folder">
       <span>${t("GOS.Dialog.OptFolderName")}</span>
       <input type="text" class="gos-opt-foldername" value="${escHtml(name)}" placeholder="z. B. Git Import"/>
-    </label>
-    ${deltaFilterOptionHtml()}`;
+    </label>`;
 }
 
 /** Read the selected import options from the dialog. */
@@ -1454,17 +1490,11 @@ function wireImportDestination(root, type, entries, flatten, withAssets) {
 }
 
 /**
- * Compendium import dialog options (asset destination and delta filter).
+ * Compendium import dialog option for asset paths.
  * There is no folder mode because compendium documents have no sidebar folder.
  */
 function compendiumImportOptionsHtml() {
-  const prefix = importAssetPrefix();
-  return `
-    <label class="gos-opt gos-opt--col">
-      <span>${t("GOS.Dialog.OptAssetTarget")}</span>
-      <input type="text" class="gos-opt-assetprefix" value="${escHtml(prefix)}" placeholder="z. B. git-import"/>
-    </label>
-    ${deltaFilterOptionHtml()}`;
+  return assetTargetOptionHtml();
 }
 
 function buildCheckboxList(entries, optionsHtml = "") {
@@ -1485,9 +1515,9 @@ function buildCheckboxList(entries, optionsHtml = "") {
   const rowHtml = (e) => {
     const fallbackAttrs = e.ghSha ? ` data-gh-sha="${esc(e.ghSha)}" data-mime="${esc(e.mime || "image/png")}"` : "";
     const thumb = e.img
-      ? `<img class="gos-thumb" src="${esc(e.img)}" loading="lazy" alt="" style="width:40px;height:40px;"${fallbackAttrs}/>`
-      : `<span class="gos-thumb gos-thumb--empty" style="width:40px;height:40px;"><i class="fa-solid fa-cube"></i></span>`;
-    const desc = e.desc ? `<span class="gos-desc">${esc(e.desc)}</span>` : "";
+      ? `<img class="gos-thumb" src="${esc(e.img)}" loading="lazy" alt=""${fallbackAttrs}/>`
+      : `<span class="gos-thumb gos-thumb--empty" aria-hidden="true"><i class="fa-solid fa-cube"></i></span>`;
+    const desc = e.desc ? `<span class="gos-desc" title="${esc(e.desc)}">${esc(e.desc)}</span>` : "";
     const search = esc(`${e.label ?? ""} ${e.desc ?? ""}`.toLowerCase());
     const status = e.status || null;
     const badge = `<span class="gos-badge gos-status-badge ${status ? `gos-badge--${status}` : "gos-hidden"}">${esc(statusLabels[status] ?? status ?? "")}</span>`;
@@ -1500,7 +1530,10 @@ function buildCheckboxList(entries, optionsHtml = "") {
         <input type="checkbox" name="gos" value="${esc(e.value)}"/>
         ${thumb}
         <span class="gos-text">
-          <span class="gos-name">${esc(e.label)} ${badge}${compatBadge}</span>
+          <span class="gos-row-title">
+            <span class="gos-name" title="${esc(e.label)}">${esc(e.label)}</span>
+            ${badge}${compatBadge}
+          </span>
           ${desc}
         </span>
       </label>`;
@@ -1528,7 +1561,7 @@ function buildCheckboxList(entries, optionsHtml = "") {
       return `
         <details class="gos-group">
           <summary class="gos-group-head">
-            <i class="fa-solid fa-chevron-right gos-group-chevron"></i>
+            <i class="fa-solid fa-chevron-right gos-group-chevron" aria-hidden="true"></i>
             <span class="gos-group-name">${esc(name)}</span>
             <span class="gos-group-count">${groups.get(name).length}</span>
           </summary>
@@ -1537,228 +1570,25 @@ function buildCheckboxList(entries, optionsHtml = "") {
     })
     .join("");
 
-  // Embed all dialog styling (not only layout, but also colors and borders)
-  // instead of loading it from the external CSS file. External stylesheets
-  // were unreliable in practice (cache/load order), leaving the dialog
-  // completely unstyled. Set a basic rgba() color first, then override it
-  // with color-mix() based on currentColor when supported. This adapts the
-  // dialog to the active theme without making it invisible where color-mix()
-  // is unsupported.
-  const style = `
-    <style>
-      /* Use one continuous scroll area for the entire window content so the
-         search, toolbar, and object list scroll together instead of scrolling
-         only the list internally. */
-      .gos-dialog {
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-        flex: 1 1 auto;
-        min-height: 0;
-        overflow-y: auto;
-      }
-      .gos-dialog * { box-sizing: border-box; }
-
-      .gos-dialog .gos-search,
-      .gos-dialog .gos-toolbar,
-      .gos-dialog .gos-group {
-        border-radius: 6px;
-        background: rgba(127, 127, 127, 0.12);
-        background: color-mix(in srgb, currentColor 8%, transparent);
-        border: 1px solid rgba(127, 127, 127, 0.35);
-        border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
-      }
-
-      .gos-dialog .gos-search {
-        display: flex; align-items: center; gap: 8px; padding: 7px 12px;
-        transition: border-color 0.12s ease;
-        flex: 0 0 auto;
-      }
-      .gos-dialog .gos-search:focus-within {
-        border-color: rgba(127, 127, 127, 0.7);
-        border-color: color-mix(in srgb, currentColor 55%, transparent);
-      }
-      .gos-dialog .gos-search i { opacity: 0.65; }
-      .gos-dialog .gos-search input {
-        flex: 1; background: transparent; border: none; outline: none; color: inherit; font-size: 1em;
-      }
-
-      .gos-dialog .gos-toolbar { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; flex: 0 0 auto; }
-      .gos-dialog .gos-selectall { display: flex; align-items: center; gap: 8px; padding: 2px; cursor: pointer; font-weight: 600; }
-      .gos-dialog .gos-opt { display: flex; align-items: center; gap: 8px; margin: 0; padding: 2px; cursor: pointer; }
-      .gos-dialog .gos-opt--col { flex-direction: column; align-items: stretch; gap: 3px; cursor: default; }
-      .gos-dialog .gos-opt--col > span { font-size: 0.85em; opacity: 0.75; }
-      .gos-dialog .gos-opt input[type="text"], .gos-dialog .gos-opt select {
-        background: rgba(127, 127, 127, 0.1);
-        background: color-mix(in srgb, currentColor 6%, transparent);
-        color: inherit;
-        border: 1px solid rgba(127, 127, 127, 0.35);
-        border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
-        border-radius: 4px; padding: 4px 6px;
-      }
-      /* Separator between option rows and "Select all" (only when options exist). */
-      .gos-dialog .gos-toolbar .gos-opt ~ .gos-selectall {
-        padding-top: 8px; margin-top: 2px;
-        border-top: 1px solid rgba(127, 127, 127, 0.25);
-        border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent);
-      }
-
-      .gos-dialog input[type="checkbox"] { accent-color: currentColor; }
-
-      /* Section separator between the toolbar and object list. */
-      .gos-dialog .gos-divider {
-        height: 2px; margin: 0 2px; flex: 0 0 auto; border-radius: 1px;
-        background: rgba(127, 127, 127, 0.4);
-        background: color-mix(in srgb, currentColor 30%, transparent);
-      }
-
-      .gos-dialog .gos-scroll { flex: 0 0 auto; padding-right: 2px; }
-      .gos-dialog .gos-list { display: flex; flex-direction: column; gap: 4px; }
-      .gos-dialog .gos-group { margin: 0 0 4px; overflow: hidden; }
-      .gos-dialog .gos-group .gos-list { padding: 5px 6px 7px; }
-
-      /* Group heading: clearly distinguish it as a heading (larger, bold,     */
-      /* eigener Hintergrund + farbiger Akzentbalken links). */
-      .gos-dialog .gos-group > summary {
-        display: flex; align-items: center; gap: 8px; padding: 8px 10px;
-        cursor: pointer; list-style: none;
-        font-size: 1.05em; font-weight: 700;
-        border-left: 4px solid rgba(127, 127, 127, 0.55);
-        border-left: 4px solid color-mix(in srgb, currentColor 45%, transparent);
-        background: rgba(127, 127, 127, 0.08);
-        background: color-mix(in srgb, currentColor 6%, transparent);
-      }
-      .gos-dialog .gos-group > summary::-webkit-details-marker,
-      .gos-dialog .gos-group > summary::marker { display: none; content: ""; }
-      .gos-dialog .gos-group[open] > summary {
-        border-bottom: 1px solid rgba(127, 127, 127, 0.3);
-        border-bottom: 1px solid color-mix(in srgb, currentColor 20%, transparent);
-      }
-      .gos-dialog .gos-group-chevron { flex: 0 0 auto; font-size: 0.8em; opacity: 0.7; transition: transform 0.12s ease; }
-      .gos-dialog .gos-group[open] .gos-group-chevron { transform: rotate(90deg); }
-      .gos-dialog .gos-group-name { flex: 1; }
-      .gos-dialog .gos-group-count {
-        flex: 0 0 auto; border-radius: 10px; padding: 0 8px; font-size: 0.85em; font-weight: 400;
-        background: rgba(127, 127, 127, 0.2);
-        background: color-mix(in srgb, currentColor 18%, transparent);
-      }
-
-      .gos-dialog .gos-row {
-        display: grid; grid-template-columns: 18px 40px 1fr; align-items: center;
-        column-gap: 10px; padding: 5px 8px; cursor: pointer; border-radius: 3px;
-        border: 1px solid transparent;
-        transition: background 0.1s ease, border-color 0.1s ease;
-      }
-      .gos-dialog .gos-row:hover {
-        background: rgba(127, 127, 127, 0.14);
-        background: color-mix(in srgb, currentColor 10%, transparent);
-        border-color: rgba(127, 127, 127, 0.3);
-        border-color: color-mix(in srgb, currentColor 22%, transparent);
-      }
-      .gos-dialog .gos-row input[type="checkbox"] { width: 16px; height: 16px; margin: 0; cursor: pointer; }
-      .gos-dialog .gos-thumb, .gos-dialog .gos-thumb--empty {
-        width: 40px; height: 40px; border-radius: 3px; object-fit: cover;
-        display: flex; align-items: center; justify-content: center;
-        border: 1px solid rgba(127, 127, 127, 0.3);
-        border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
-      }
-      .gos-dialog .gos-thumb--empty {
-        opacity: 0.5;
-        background: rgba(127, 127, 127, 0.1);
-        background: color-mix(in srgb, currentColor 6%, transparent);
-      }
-      .gos-dialog .gos-text { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
-      .gos-dialog .gos-name, .gos-dialog .gos-desc {
-        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-      }
-      .gos-dialog .gos-name { font-weight: 600; }
-      .gos-dialog .gos-desc { font-size: 0.8em; opacity: 0.7; }
-
-      /* Sync status badges (new/changed/unchanged) next to the document name. */
-      .gos-dialog .gos-badge {
-        display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 8px;
-        font-size: 0.75em; font-weight: 700; vertical-align: middle; white-space: nowrap;
-      }
-      .gos-dialog .gos-badge--new {
-        background: rgba(76, 175, 80, 0.22); color: #4caf50;
-      }
-      .gos-dialog .gos-badge--changed {
-        background: rgba(255, 152, 0, 0.22); color: #ff9800;
-      }
-      .gos-dialog .gos-badge--unchanged {
-        background: rgba(127, 127, 127, 0.22); color: inherit; opacity: 0.7;
-      }
-      /* Version compatibility badges (see checkImportCompatibility). */
-      .gos-dialog .gos-badge--compat-blocked {
-        background: rgba(244, 67, 54, 0.22); color: #f44336; cursor: help;
-      }
-      .gos-dialog .gos-badge--compat-older,
-      .gos-dialog .gos-badge--compat-unknown {
-        background: rgba(255, 193, 7, 0.22); color: #ffc107; cursor: help;
-      }
-
-      .gos-dialog .gos-hidden { display: none !important; }
-      .gos-dialog .gos-empty { padding: 12px; text-align: center; font-style: italic; opacity: 0.6; }
-
-      /* DialogV2 automatically inserts a "form.dialog-form.standard-form" and
-         a "div.dialog-content.standard-form" between ".window-content" and our
-         content. Both are flex columns by default with "min-height: auto" and
-         "overflow: visible", which breaks the flex chain and prevents both
-         window sizing and our inner ".gos-scroll" area from working. Explicitly
-         pass sizing through the entire chain. */
-      .git-object-sync-dialog .window-content,
-      .git-object-sync-dialog .window-content .dialog-form,
-      .git-object-sync-dialog .window-content .dialog-content {
-        display: flex;
-        flex-direction: column;
-        flex: 1 1 auto;
-        min-height: 0;
-        overflow: hidden;
-      }
-      .git-object-sync-dialog .window-content {
-        padding: 10px 12px 12px;
-      }
-
-      /* Foundry's built-in resize handle icon (a tiny 11x11px background image)
-         can be hard to see depending on the theme/system. Add a separate,
-         reliably visible grip indicator (diagonal stripes in the corner) using
-         CSS only, independent of the image asset. */
-      .git-object-sync-dialog .window-resize-handle {
-        width: 15px;
-        height: 15px;
-        opacity: 0.6;
-        background-image: repeating-linear-gradient(
-          -45deg,
-          currentColor 0,
-          currentColor 1.5px,
-          transparent 1.5px,
-          transparent 4px
-        );
-        background-position: bottom right;
-        background-repeat: no-repeat;
-        clip-path: polygon(100% 0, 100% 100%, 0 100%);
-      }
-      .git-object-sync-dialog .window-resize-handle:hover { opacity: 1; }
-    </style>`;
-
   return `
-    ${style}
     <div class="gos-dialog">
       <div class="gos-search">
-        <i class="fa-solid fa-magnifying-glass"></i>
-        <input type="text" class="gos-search-input" placeholder="${t("GOS.Dialog.SearchPlaceholder")}"/>
+        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+        <input type="search" class="gos-search-input" aria-label="${esc(t("GOS.Dialog.SearchLabel"))}"
+          placeholder="${esc(t("GOS.Dialog.SearchPlaceholder"))}"/>
       </div>
+      ${optionsHtml ? `<div class="gos-options">${optionsHtml}</div>` : ""}
       <div class="gos-toolbar">
-        ${optionsHtml}
+        ${deltaFilterOptionHtml()}
         <label class="gos-selectall">
           <input type="checkbox" class="gos-select-all"/>
-          <span>${t("GOS.Dialog.SelectAll")}</span>
+          <span>${esc(t("GOS.Dialog.SelectAll"))}</span>
         </label>
+        <span class="gos-selected-count" role="status">${esc(t("GOS.Dialog.SelectedCount", { count: 0 }))}</span>
       </div>
-      <div class="gos-divider"></div>
-      <div class="gos-scroll">
+      <div class="gos-results">
         ${sections}
-        <div class="gos-empty gos-hidden">${t("GOS.Dialog.NoMatches")}</div>
+        <div class="gos-empty gos-hidden">${esc(t("GOS.Dialog.NoMatches"))}</div>
       </div>
     </div>`;
 }
@@ -1826,58 +1656,69 @@ function wireSelectAll(dialogElement) {
       }
       const span = document.createElement("span");
       span.className = "gos-thumb gos-thumb--empty";
+      span.setAttribute("aria-hidden", "true");
       span.innerHTML = '<i class="fa-solid fa-cube"></i>';
       img.replaceWith(span);
     });
   });
 
-  const isHidden = (el) => el.closest(".gos-hidden") !== null;
-
-  const all = root.querySelector(".gos-select-all");
-  if (all) {
-    all.addEventListener("change", () => {
-      // Toggle only currently visible (not filtered out) entries.
-      root.querySelectorAll('input[name="gos"]').forEach((cb) => {
-        if (!isHidden(cb)) cb.checked = all.checked;
-      });
-    });
-  }
-
-  // Combine live search (name/description) with the delta filter (hide
-  // unchanged objects). Hide rows that fail either filter, hide empty groups,
-  // and show a message when there are no matches.
   const search = root.querySelector(".gos-search-input");
   const deltaFilter = root.querySelector(".gos-opt-deltafilter");
-  if (search || deltaFilter) {
-    const rows = Array.from(root.querySelectorAll(".gos-row"));
-    const groups = Array.from(root.querySelectorAll(".gos-group"));
-    const empty = root.querySelector(".gos-empty");
-    const applyFilters = () => {
-      const q = (search?.value ?? "").trim().toLowerCase();
-      const hideUnchanged = deltaFilter?.checked ?? false;
-      let anyVisible = false;
-      for (const row of rows) {
-        const matchesSearch = !q || (row.dataset.search || "").includes(q);
-        const matchesDelta = !hideUnchanged || row.dataset.status !== "unchanged";
-        const match = matchesSearch && matchesDelta;
-        row.classList.toggle("gos-hidden", !match);
-        if (match) anyVisible = true;
-      }
-      for (const g of groups) {
-        const visibleRows = g.querySelectorAll(".gos-row:not(.gos-hidden)");
-        const groupHasMatch = visibleRows.length > 0;
-        const count = g.querySelector(".gos-group-count");
-        if (count) count.textContent = String(visibleRows.length);
-        g.classList.toggle("gos-hidden", !groupHasMatch);
-        if (q && groupHasMatch) g.open = true; // Expand matching groups during search.
-      }
-      if (empty) empty.classList.toggle("gos-hidden", anyVisible);
-    };
-    search?.addEventListener("input", applyFilters);
-    deltaFilter?.addEventListener("change", applyFilters);
-    root.addEventListener("gos-status-change", applyFilters);
-    applyFilters(); // Anfangszustand (Delta-Filter-Default) sofort anwenden.
-  }
+  if (!search && !deltaFilter) return;
+  const all = root.querySelector(".gos-select-all");
+  const selectedCount = root.querySelector(".gos-selected-count");
+  const checkboxes = Array.from(root.querySelectorAll('input[name="gos"]'));
+  const matchesFilters = (cb) => !cb.closest(".gos-hidden");
+  const updateSelection = () => {
+    const matches = checkboxes.filter(matchesFilters);
+    const checkedMatches = matches.filter((cb) => cb.checked).length;
+    if (all) {
+      all.disabled = matches.length === 0;
+      all.checked = matches.length > 0 && checkedMatches === matches.length;
+      all.indeterminate = checkedMatches > 0 && checkedMatches < matches.length;
+    }
+    if (selectedCount) {
+      selectedCount.textContent = t("GOS.Dialog.SelectedCount", { count: checkboxes.filter((cb) => cb.checked).length });
+    }
+  };
+  all?.addEventListener("change", () => {
+    // Include matches in collapsed groups, but preserve selections hidden by filters.
+    for (const cb of checkboxes.filter(matchesFilters)) cb.checked = all.checked;
+    updateSelection();
+  });
+  root.addEventListener("change", (event) => {
+    if (event.target.name === "gos") updateSelection();
+  });
+
+  const rows = Array.from(root.querySelectorAll(".gos-row"));
+  const groups = Array.from(root.querySelectorAll(".gos-group"));
+  const empty = root.querySelector(".gos-empty");
+  const applyFilters = () => {
+    const q = (search?.value ?? "").trim().toLowerCase();
+    const hideUnchanged = deltaFilter?.checked ?? false;
+    let anyVisible = false;
+    for (const row of rows) {
+      const matchesSearch = !q || (row.dataset.search || "").includes(q);
+      const matchesDelta = !hideUnchanged || row.dataset.status !== "unchanged";
+      const match = matchesSearch && matchesDelta;
+      row.classList.toggle("gos-hidden", !match);
+      if (match) anyVisible = true;
+    }
+    for (const g of groups) {
+      const visibleRows = g.querySelectorAll(".gos-row:not(.gos-hidden)");
+      const groupHasMatch = visibleRows.length > 0;
+      const count = g.querySelector(".gos-group-count");
+      if (count) count.textContent = String(visibleRows.length);
+      g.classList.toggle("gos-hidden", !groupHasMatch);
+      if (q && groupHasMatch) g.open = true;
+    }
+    empty?.classList.toggle("gos-hidden", anyVisible);
+    updateSelection();
+  };
+  search?.addEventListener("input", applyFilters);
+  deltaFilter?.addEventListener("change", applyFilters);
+  root.addEventListener("gos-status-change", applyFilters);
+  applyFilters();
 }
 
 function readSelected(dialogElement) {
@@ -1893,8 +1734,10 @@ function readSelected(dialogElement) {
  * root HTMLElement of the dialog content.
  */
 async function openSelectionDialog({ title, content, confirmLabel, confirmIcon, onConfirm, onRender }) {
+  const size = { width: 640, height: 620 };
   const render = (root) => {
     wireSelectAll(root);
+    wireAssetTargetPicker(root);
     onRender?.(root);
   };
   const DV2 = foundry.applications?.api?.DialogV2;
@@ -1902,7 +1745,7 @@ async function openSelectionDialog({ title, content, confirmLabel, confirmIcon, 
     try {
       await DV2.wait({
         window: { title, resizable: true },
-        position: { width: 520, height: 600 },
+        position: size,
         classes: ["git-object-sync-dialog"],
         content,
         rejectClose: false,
@@ -1955,7 +1798,7 @@ async function openSelectionDialog({ title, content, confirmLabel, confirmIcon, 
         render: (html) => render(html?.[0] ?? html),
         close: () => resolve()
       },
-      { classes: ["git-object-sync-dialog"], resizable: true }
+      { classes: ["git-object-sync-dialog"], resizable: true, ...size }
     ).render(true);
   });
 }

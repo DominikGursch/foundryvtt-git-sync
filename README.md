@@ -247,6 +247,10 @@ Das globale Modul-Setting **„Standardmäßig unveränderte Objekte ausblenden"
 
 Nach der Einrichtung bleibst du komplett in Foundry.
 
+Im Import- und Exportfenster stehen Suche, Optionen und Trefferliste getrennt.
+**Alle Treffer auswählen** berücksichtigt die aktuellen Filter; der
+Auswahlzähler zeigt auch bereits ausgewählte, ausgeblendete Einträge an.
+
 ### Etwas sichern (Exportieren)
 
 1. Objekt(e) auswählen – per **Rechtsklick → „Export nach Git"** oder über den
@@ -273,6 +277,8 @@ Foundry-Installation.
 
 Der **Ziel-Ordner für Assets** ist ein Ordner relativ zu Foundrys Benutzer-Daten; Assets werden direkt darin
 ohne Unterordner abgelegt.
+Der Pfad kann eingegeben oder über das Ordnersymbol im Dateibrowser ausgewählt werden;
+die Auswahl ist auf Foundrys Benutzerdaten beschränkt.
 Bei `worlds/cyberpunk-red/custom/Items` wird `Item/Bungee_Cord.png` beispielsweise
 als `worlds/cyberpunk-red/custom/Items/Bungee_Cord.png` abgelegt. Gleichnamige Dateien überschreiben sich. Ohne Präfix
 bleibt `Item/Bungee_Cord.png` direkt unterhalb der Benutzer-Daten.

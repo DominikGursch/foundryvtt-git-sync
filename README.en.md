@@ -247,6 +247,10 @@ only controls the default state of that checkbox.
 
 Once set up, you stay entirely inside Foundry.
 
+The import and export dialogs separate search, options, and results.
+**Select all matches** respects the current filters; the selection count
+also includes selected entries that a filter hides.
+
 ### Backing something up (Export)
 
 1. Select object(s) – via **right-click → "Export to Git"** or the
@@ -274,6 +278,8 @@ installation.
 
 The **Target folder for assets** is a folder relative to Foundry user data; assets are placed directly in it
 without subfolders.
+Enter the path or use the folder button to select it in the file browser;
+selection is limited to Foundry user data.
 For example, `worlds/cyberpunk-red/custom/Items` places `Item/Bungee_Cord.png`
 at `worlds/cyberpunk-red/custom/Items/Bungee_Cord.png`. Files with the same name overwrite each other. An empty prefix
 keeps `Item/Bungee_Cord.png` directly under user data.

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.7.13 - Import and export dialogs
+
+- Separate search, options, and results. Align previews and status badges and
+  keep the action buttons visible while scrolling.
+- Limit bulk selection to filter matches while counting all selected entries.
+- Show `worlds/cyberpunk-red/custom/Items` as the asset path example and add a
+  Foundry user-data folder picker to both import dialogs. Manual entry remains
+  available.
+
 ## 1.7.12 - Security fix
 
 - Replace the player-readable world-scoped GitHub PAT with a private,

@@ -1,14 +1,3 @@
-/* -------------------------------------------------------------------------- */
-/*  Foundry Git Sync                                                          */
-/*  All export/import dialog styling is embedded directly in the dialog        */
-/*  (main.js/buildCheckboxList), so it does not depend on this external file   */
-/*  loading in time. Only the sidebar buttons remain here; they are inserted   */
-/*  outside the dialog by injectDirectoryButtons.                              */
-/* -------------------------------------------------------------------------- */
-
-/* Sidebar buttons intentionally have no custom colors so they blend into     */
-/* Foundry's active theme like the other directory buttons (e.g. "Create      */
-/* Folder").                                                                   */
 .gos-buttons {
   display: flex;
   gap: 4px;
@@ -21,4 +10,307 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
+}
+
+/* Keep DialogV2's sanitized content free of inline styles. Scroll the body,
+   not the Foundry footer; DialogV1 has no intermediate .dialog-form. */
+.git-object-sync-dialog {
+  min-width: 0;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+}
+
+.git-object-sync-dialog .window-content,
+.git-object-sync-dialog .window-content .dialog-form {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.git-object-sync-dialog .window-content .dialog-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  padding: 2px;
+}
+
+.git-object-sync-dialog .window-content :is(.dialog-buttons, .form-footer) {
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+}
+
+.gos-dialog {
+  --gos-line: color-mix(in srgb, currentColor 22%, transparent);
+  --gos-panel: color-mix(in srgb, currentColor 6%, transparent);
+  --gos-highlight: color-mix(in srgb, currentColor 12%, transparent);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.gos-dialog *,
+.gos-dialog *::before,
+.gos-dialog *::after {
+  box-sizing: border-box;
+}
+
+.gos-dialog .gos-search,
+.gos-dialog .gos-options,
+.gos-dialog .gos-group {
+  border: 1px solid var(--gos-line);
+  border-radius: 6px;
+  background: var(--gos-panel);
+}
+
+.gos-dialog .gos-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+}
+
+.gos-dialog .gos-search:focus-within {
+  outline: 1px solid currentColor;
+}
+
+.gos-dialog .gos-search-input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  color: inherit;
+  font: inherit;
+}
+
+.gos-dialog .gos-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  align-items: start;
+  gap: 8px 12px;
+  padding: 8px 10px;
+}
+
+.gos-dialog .gos-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 2px 0 10px;
+  border-bottom: 1px solid var(--gos-line);
+}
+
+.gos-dialog :is(.gos-opt, .gos-selectall) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  min-width: 0;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.gos-dialog .gos-opt--col {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  cursor: default;
+}
+
+.gos-dialog .gos-opt--col > :is(span, label) {
+  font-size: 0.875em;
+  font-weight: 600;
+}
+
+.gos-dialog .gos-asset-target {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.gos-dialog .gos-asset-target input {
+  flex: 1 1 auto;
+}
+
+.gos-dialog .gos-asset-target button {
+  flex: 0 0 auto;
+  width: 36px;
+  min-width: 36px;
+}
+
+.gos-dialog .gos-opt--col :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+
+.gos-dialog input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.gos-dialog .gos-selected-count {
+  margin-inline-start: auto;
+  font-size: 0.875em;
+  font-variant-numeric: tabular-nums;
+}
+
+.gos-dialog :is(.gos-results, .gos-list) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  min-width: 0;
+}
+
+.gos-dialog .gos-results {
+  gap: 8px;
+}
+
+.gos-dialog .gos-group .gos-list {
+  padding: 4px;
+}
+
+.gos-dialog .gos-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 5px;
+  list-style: none;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.gos-dialog .gos-group-head::-webkit-details-marker {
+  display: none;
+}
+
+.gos-dialog .gos-group[open] > .gos-group-head {
+  border-bottom: 1px solid var(--gos-line);
+}
+
+.gos-dialog .gos-group-chevron {
+  flex: 0 0 auto;
+  font-size: 0.8em;
+}
+
+.gos-dialog .gos-group[open] .gos-group-chevron {
+  transform: rotate(90deg);
+}
+
+.gos-dialog .gos-group-name {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.gos-dialog .gos-group-count {
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: var(--gos-highlight);
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+}
+
+.gos-dialog .gos-row {
+  display: grid;
+  grid-template-columns: auto 36px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  cursor: pointer;
+  font-weight: normal;
+}
+
+.gos-dialog :is(.gos-row:hover, .gos-group-head:hover) {
+  background: var(--gos-panel);
+}
+
+.gos-dialog .gos-row:has(> input:checked) {
+  border-color: var(--gos-line);
+  background: var(--gos-highlight);
+}
+
+.gos-dialog :is(.gos-row:focus-within, .gos-group-head:focus-visible) {
+  outline: 1px solid currentColor;
+  outline-offset: -1px;
+}
+
+.gos-dialog .gos-thumb {
+  width: 36px;
+  height: 36px;
+  object-fit: cover;
+  border: 1px solid var(--gos-line);
+  border-radius: 4px;
+  background: var(--gos-panel);
+}
+
+.gos-dialog .gos-thumb--empty {
+  display: grid;
+  place-items: center;
+}
+
+.gos-dialog .gos-text {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  min-width: 0;
+}
+
+.gos-dialog .gos-row-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+}
+
+.gos-dialog :is(.gos-name, .gos-desc) {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gos-dialog .gos-name {
+  flex: 1 1 9rem;
+  font-weight: 600;
+}
+
+.gos-dialog .gos-desc {
+  font-size: 0.85em;
+  opacity: 0.8;
+}
+
+.gos-dialog .gos-badge {
+  padding: 1px 6px;
+  border: 1px solid var(--gos-badge-color, var(--gos-line));
+  border-radius: 99px;
+  background: var(--gos-panel);
+  font-size: 0.78em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.gos-dialog .gos-badge--new { --gos-badge-color: #589a63; }
+.gos-dialog .gos-badge--changed { --gos-badge-color: #aa781f; }
+.gos-dialog .gos-badge--compat-blocked { --gos-badge-color: #bc5959; }
+.gos-dialog .gos-badge--compat-older,
+.gos-dialog .gos-badge--compat-unknown { --gos-badge-color: #aa781f; }
+
+.gos-dialog .gos-hidden {
+  display: none !important;
+}
+
+.gos-dialog .gos-empty {
+  padding: 12px;
+  text-align: center;
+  opacity: 0.8;
 }

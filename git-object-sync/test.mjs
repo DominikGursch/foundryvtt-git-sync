@@ -340,6 +340,113 @@ test("v13 selection dialog wires and confirms using the native element", async (
   assert.equal(confirmed, root);
 });
 
+test("both import dialogs show a server-path example and folder picker", () => {
+  const ctx = loadModule();
+  ctx.game.packs = { filter: () => [] };
+  for (const html of [ctx.importOptionsHtml("Item"), ctx.compendiumImportOptionsHtml()]) {
+    assert.match(html, /placeholder="worlds\/cyberpunk-red\/custom\/Items"/);
+    assert.match(html, /type="button" class="gos-asset-picker"/);
+  }
+});
+
+for (const version of [12, 13]) {
+  test(`v${version} asset folder picker preserves manual paths and accepts only user-data folders`, async () => {
+    const ctx = loadModule();
+    ctx.Event = Event;
+    let picker;
+    let click;
+    const warnings = [];
+    ctx.ui = { notifications: { warn: (message) => warnings.push(message) } };
+    class Picker {
+      constructor(options) {
+        this.options = options;
+        this.activeSource = options.activeSource;
+        picker = this;
+      }
+      render(open) { assert.equal(open, true); }
+    }
+    if (version === 13) ctx.foundry.applications.apps = { FilePicker: { implementation: Picker } };
+    else ctx.FilePicker = Picker;
+    const input = {
+      value: "  worlds/example/custom  ",
+      dispatchEvent: (event) => assert.equal(event.type, "change")
+    };
+    const button = { addEventListener: (_, listener) => { click = listener; } };
+    ctx.wireAssetTargetPicker({
+      querySelector: (selector) => selector === ".gos-asset-picker" ? button : input
+    });
+    await click();
+    assert.equal(picker.options.current, "worlds/example/custom");
+    assert.equal(picker.options.type, "folder");
+    assert.equal(picker.options.activeSource, "data");
+    picker.activeSource = "s3";
+    picker.options.callback("external/folder");
+    assert.equal(input.value, "  worlds/example/custom  ");
+    assert.deepEqual(warnings, ["GOS.Dialog.AssetDataSourceOnly"]);
+    picker.activeSource = "data";
+    picker.options.callback("worlds/example/custom/Items");
+    assert.equal(input.value, "worlds/example/custom/Items");
+    ctx.game.user.isGM = false;
+    assert.throws(() => picker.options.callback("other"), /GM/);
+    assert.equal(input.value, "worlds/example/custom/Items");
+  });
+}
+
+test("selection markup leaves styles outside the dialog and shows export paths as literal text", () => {
+  const ctx = loadModule();
+  const labels = JSON.parse(readFileSync(new URL("./lang/en.json", import.meta.url), "utf8"));
+  ctx.game.i18n.format = (key, data) => (labels[key] ?? key).replace("{count}", data.count);
+  const html = ctx.buildCheckboxList([{ value: "rope", label: "Rope", status: "new" }], ctx.exportOptionsHtml());
+  assert.doesNotMatch(html, /<style\b|\sstyle=/i);
+  assert.match(html, /assets\/&lt;type&gt;\/…/);
+  assert.match(html, /type="search"[^>]+aria-label="Search entries"/);
+  assert.match(html, /role="status">0 selected/);
+});
+
+test("select all follows search and delta filters while the count includes hidden selections", () => {
+  const ctx = loadModule();
+  ctx.game.i18n.format = (_, { count }) => `${count} selected`;
+  const element = (properties = {}) => {
+    const listeners = new Map();
+    return {
+      ...properties,
+      addEventListener: (name, callback) => listeners.set(name, callback),
+      fire: (name, target) => listeners.get(name)({ target })
+    };
+  };
+  const rows = [["rope", "changed"], ["blade", "new"], ["rope", "unchanged"]].map(([search, status]) => {
+    const item = { dataset: { search, status } };
+    item.classList = { toggle: (_, hide) => { item.hidden = hide; } };
+    return item;
+  });
+  const boxes = rows.map((item) => ({ name: "gos", checked: false, closest: () => item.hidden ? item : null }));
+  const search = element({ value: "" });
+  const delta = element({ checked: true });
+  const all = element();
+  const count = {};
+  const root = element({
+    querySelector: (selector) => ({
+      ".gos-search-input": search, ".gos-opt-deltafilter": delta,
+      ".gos-select-all": all, ".gos-selected-count": count
+    })[selector],
+    querySelectorAll: (selector) => ({ ".gos-row": rows, 'input[name="gos"]': boxes })[selector] ?? []
+  });
+  ctx.wireSelectAll(root);
+  boxes[1].checked = true;
+  root.fire("change", boxes[1]);
+  assert.equal(all.indeterminate, true);
+  search.value = "rope";
+  search.fire("input");
+  all.checked = true;
+  all.fire("change");
+  assert.deepEqual(boxes.map((box) => box.checked), [true, true, false]);
+  assert.equal(count.textContent, "2 selected");
+  rows[0].dataset.status = "unchanged";
+  root.fire("gos-status-change");
+  assert.equal(all.disabled, true);
+  assert.equal(count.textContent, "2 selected");
+});
+
 function securityHarness(fetch = async () => Response.json({})) {
   const lifecycle = new Map();
   const events = new Map();
